@@ -1,0 +1,1 @@
+twisted.protocols.ftp.DTP now applies backpressure to the data connection when data arrives before a consumer is registered, so an FTP client can no longer make the server retain unbounded data by withholding the transfer command.

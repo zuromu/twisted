@@ -448,15 +448,25 @@ _months = [
 class DTP(protocol.Protocol):
     isConnected = False
 
+    #: The maximum number of bytes to buffer before a consumer is registered.
+    #: Once the buffer reaches this size the data connection is paused, so a
+    #: client cannot make the server retain unbounded data by sending data
+    #: without issuing the transfer command.
+    MAX_BUFFER_SIZE = 64 * 1024
+
     _cons = None
     _onConnLost = None
     _buffer = None
+    _bufferSize = 0
+    _paused = False
     _encoding = "latin-1"
 
     def connectionMade(self):
         self.isConnected = True
         self.factory.deferred.callback(None)
         self._buffer = []
+        self._bufferSize = 0
+        self._paused = False
 
     def connectionLost(self, reason):
         self.isConnected = False
@@ -554,6 +564,10 @@ class DTP(protocol.Protocol):
             self._conswrite(bytes)
         else:
             self._buffer.append(bytes)
+            self._bufferSize += len(bytes)
+            if self._bufferSize >= self.MAX_BUFFER_SIZE and not self._paused:
+                self._paused = True
+                self.transport.pauseProducing()
 
     def _unregConsumer(self, ignored):
         self._cons.unregisterProducer()
@@ -568,6 +582,10 @@ class DTP(protocol.Protocol):
         for chunk in self._buffer:
             self._conswrite(chunk)
         self._buffer = None
+        self._bufferSize = 0
+        if self._paused:
+            self._paused = False
+            self.transport.resumeProducing()
         if self.isConnected:
             self._onConnLost = d = defer.Deferred()
             d.addBoth(self._unregConsumer)
